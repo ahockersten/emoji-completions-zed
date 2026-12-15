@@ -368,8 +368,11 @@ fn emoji_query(before_cursor: &str) -> Option<(usize, Style, &str)> {
 
 /// Returns the byte position where the shortcode-like word at the end of `text` starts.
 fn word_start(text: &str) -> usize {
-    text.rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '-')))
-        .map_or(0, |pos| pos + 1)
+    // Skip the whole separating character, which may take more than one byte (e.g. an emoji).
+    text.char_indices()
+        .rev()
+        .find(|&(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '-')))
+        .map_or(0, |(pos, c)| pos + c.len_utf8())
 }
 
 // Results are capped, so Zed must ask again as the query grows instead of filtering the first answer.
@@ -694,6 +697,19 @@ mod tests {
     fn teams_range_start_counts_utf16() {
         let edit = first_edit(list_with("😀 (lau", &all_styles()));
         assert_eq!(edit.range.start.character, 3);
+    }
+
+    #[test]
+    fn non_ascii_before_cursor_does_not_panic() {
+        for line in ["🔨", "too. 🛠️", "café", "😀:", "😀::", "😀(", "😀 é"] {
+            assert!(list_with(line, &all_styles()).items.is_empty(), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn query_after_non_ascii_word_still_completes() {
+        let edit = first_edit(list("é :smi"));
+        assert_eq!(edit.range.start.character, 2);
     }
 
     #[test]
